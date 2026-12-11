@@ -23,6 +23,20 @@ def get_vector_store():
         return None
 
 
+def _latest_analysis(db: Session, user_id: UUID, resume_id: UUID, job_id: UUID):
+    """Return the newest analysis row for this user/resume/job triple."""
+    return (
+        db.query(ResumeAnalysis)
+        .filter(
+            ResumeAnalysis.resume_id == resume_id,
+            ResumeAnalysis.job_id == job_id,
+            ResumeAnalysis.user_id == user_id,
+        )
+        .order_by(ResumeAnalysis.created_at.desc())
+        .first()
+    )
+
+
 def run_analysis_background(
     user_id: UUID,
     resume_id: UUID,
@@ -35,11 +49,7 @@ def run_analysis_background(
     try:
         # Record that the background task actually started before doing any
         # heavy imports or model loading, so stalls are visible to polling.
-        queued = db.query(ResumeAnalysis).filter(
-            ResumeAnalysis.resume_id == resume_id,
-            ResumeAnalysis.job_id == job_id,
-            ResumeAnalysis.user_id == user_id,
-        ).order_by(ResumeAnalysis.created_at.desc()).first()
+        queued = _latest_analysis(db, user_id, resume_id, job_id)
         if queued:
             data = dict(queued.analysis_data or {})
             data["status"] = "processing"
@@ -59,16 +69,13 @@ def run_analysis_background(
         )
     except Exception as exc:
         import logging
+
         logger = logging.getLogger("resumeiq")
-        logger.error(f"Background analysis failed: {exc}")
+        logger.error("Background analysis failed: %s", exc, exc_info=True)
         # Mark analysis as failed
         try:
-            from app.database.models import ResumeAnalysis
-            failed_analysis = db.query(ResumeAnalysis).filter(
-                ResumeAnalysis.resume_id == resume_id,
-                ResumeAnalysis.job_id == job_id,
-                ResumeAnalysis.user_id == user_id,
-            ).order_by(ResumeAnalysis.created_at.desc()).first()
+            db.rollback()
+            failed_analysis = _latest_analysis(db, user_id, resume_id, job_id)
             if failed_analysis:
                 failed_analysis.analysis_data = {
                     "status": "failed",
@@ -77,7 +84,7 @@ def run_analysis_background(
                 db.add(failed_analysis)
                 db.commit()
         except Exception:
-            pass
+            logger.exception("Failed to persist analysis failure state")
     finally:
         db.close()
 
