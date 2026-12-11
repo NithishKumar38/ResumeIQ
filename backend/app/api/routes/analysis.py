@@ -158,6 +158,7 @@ async def get_analysis_status(
         return {
             "analysis_id": str(analysis.id),
             "status": "processing",
+            "stage": analysis_data.get("stage"),
             "message": "Analysis is still running.",
         }
 

@@ -3,6 +3,7 @@
 Combines RAG retrieval, LLM analysis, and deterministic scoring.
 """
 
+import logging
 from typing import Dict, Any
 from uuid import UUID
 from sqlalchemy.orm import Session
@@ -24,6 +25,9 @@ from app.llm.prompts import get_analysis_prompt
 from app.llm.structured_output import parse_llm_json
 
 
+logger = logging.getLogger("resumeiq")
+
+
 class AnalysisService:
     def __init__(self, db: Session, vector_store: VectorStore | None = None):
         self.db = db
@@ -37,6 +41,18 @@ class AnalysisService:
         self.gap_analyzer = GapAnalyzer()
         self.suggestion_generator = SuggestionGenerator()
         self.llm = get_llm()
+
+    def _mark_stage(self, db_analysis: ResumeAnalysis | None, stage: str) -> None:
+        """Persist the current analysis stage so polling can show progress."""
+        logger.info("Analysis stage: %s", stage)
+        if db_analysis is None:
+            return
+        data = dict(db_analysis.analysis_data or {})
+        data["status"] = "processing"
+        data["stage"] = stage
+        db_analysis.analysis_data = data
+        self.db.add(db_analysis)
+        self.db.commit()
 
     def run_analysis(
         self,
@@ -53,7 +69,14 @@ class AnalysisService:
         if not job:
             raise ValueError("Job description not found")
 
+        db_analysis = self.db.query(ResumeAnalysis).filter(
+            ResumeAnalysis.resume_id == resume_id,
+            ResumeAnalysis.job_id == job_id,
+            ResumeAnalysis.user_id == user_id,
+        ).order_by(ResumeAnalysis.created_at.desc()).first()
+
         # 1. RAG: store resume chunks and retrieve evidence (optional if Supabase unavailable)
+        self._mark_stage(db_analysis, "storing_chunks")
         if self.vector_store:
             self.vector_store.store_chunks(
                 chunks=[{
@@ -66,11 +89,13 @@ class AnalysisService:
             )
 
         # 2. Extract requirements from JD
+        self._mark_stage(db_analysis, "extracting_requirements")
         from app.extraction.job_extractor import JobDescriptionStructured
         jd_structured = JobDescriptionStructured(**job.structured_data) if job.structured_data else JobDescriptionStructured()
         requirements = extract_requirements(jd_structured)
 
         # 3. Semantic matching: retrieve evidence for each requirement (optional if Supabase unavailable)
+        self._mark_stage(db_analysis, "semantic_matching")
         matched_requirements = []
         if self.semantic_matcher:
             matched_requirements = self.semantic_matcher.match_requirements_to_resume(
@@ -104,12 +129,14 @@ class AnalysisService:
         )
 
         # 8. LLM analysis
+        self._mark_stage(db_analysis, "llm_analysis")
         analysis_prompt = get_analysis_prompt(resume.extracted_text or "", job.description)
         llm_response = self.llm.invoke(analysis_prompt)
         from app.extraction.structured_extractor import AnalysisResult
         analysis_result = parse_llm_json(llm_response.content, AnalysisResult)
 
         # 9. Deterministic scoring
+        self._mark_stage(db_analysis, "scoring")
         category_scores = {
             "technical_skills": len(skill_result["matched"]) / max(len(jd_structured.required_skills), 1) * 100,
             "experience": sum(e["relevance_score"] for e in experience_results) / max(len(experience_results), 1),
@@ -148,15 +175,10 @@ class AnalysisService:
             "gaps": gaps,
             "matched_requirements": matched_requirements,
             "status": "completed",
+            "stage": "completed",
         }
 
-        # Update existing analysis record (created as "processing" by the route)
-        db_analysis = self.db.query(ResumeAnalysis).filter(
-            ResumeAnalysis.resume_id == resume_id,
-            ResumeAnalysis.job_id == job_id,
-            ResumeAnalysis.user_id == user_id,
-        ).order_by(ResumeAnalysis.created_at.desc()).first()
-
+        # Update the analysis record created as "processing" by the route
         if db_analysis:
             db_analysis.total_score = scoring["total_score"]
             db_analysis.category_scores = scoring["weighted_scores"]
