@@ -84,15 +84,14 @@ def extract_structured(raw_text: str) -> ResumeStructured:
             structured.name = line
             break
 
-    # Collect capitalized skill-like tokens as a basic heuristic
-    skill_keywords = [
-        "python", "javascript", "typescript", "java", "c++", "c#", "ruby", "go", "rust",
-        "react", "angular", "vue", "django", "flask", "fastapi", "spring", "express",
-        "sql", "postgresql", "mysql", "mongodb", "redis", "aws", "azure", "gcp",
-        "docker", "kubernetes", "git", "jenkins", "linux", "html", "css",
-    ]
-    text_lower = raw_text.lower()
-    found_skills = [s for s in skill_keywords if s in text_lower]
-    structured.technical_skills = list(dict.fromkeys(found_skills))
+    # Collect known skills found anywhere in the document.
+    from app.extraction.skill_extractor import (
+        SKILL_VOCABULARY,
+        TOOLS_VOCABULARY,
+        extract_skills_from_text,
+    )
+
+    structured.technical_skills = extract_skills_from_text(raw_text, SKILL_VOCABULARY)
+    structured.tools = extract_skills_from_text(raw_text, TOOLS_VOCABULARY)
 
     return structured

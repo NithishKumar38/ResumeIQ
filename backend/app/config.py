@@ -19,7 +19,7 @@ class Settings(BaseSettings):
     # LLM (Google Gemini)
     GEMINI_API_KEY: str
     GEMINI_MODEL: str = "gemini-2.5-flash"
-    GEMINI_FALLBACK_MODEL: str = "gemini-flash-latest"
+    GEMINI_FALLBACK_MODEL: str = "gemini-2.5-flash,gemini-flash-latest"
     GEMINI_TIMEOUT_SECONDS: int = 60
 
     # Embeddings

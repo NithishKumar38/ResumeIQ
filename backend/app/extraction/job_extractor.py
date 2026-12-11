@@ -22,10 +22,18 @@ class JobDescriptionStructured(BaseModel):
 def extract_structured(raw_text: str) -> JobDescriptionStructured:
     """Parse raw job description text into a structured model.
 
-    Rule-based extraction placeholder. Only information present in the
-    text is populated; absent fields remain empty/default.
+    Rule-based extraction: section headers first, then a vocabulary scan so
+    job descriptions that list technologies inline ("Requirements: Python,
+    FastAPI, SQL") still produce structured requirements. Only information
+    present in the text is populated; absent fields remain empty/default.
     """
     import re
+
+    from app.extraction.skill_extractor import (
+        SKILL_VOCABULARY,
+        TOOLS_VOCABULARY,
+        extract_skills_from_text,
+    )
 
     structured = JobDescriptionStructured()
 
@@ -57,5 +65,19 @@ def extract_structured(raw_text: str) -> JobDescriptionStructured:
     )
     if exp_match:
         structured.required_experience = f"{exp_match.group(1)} years"
+
+    # Vocabulary scan: capture technologies mentioned anywhere in the text.
+    # Section parsing misses inline lists ("Requirements: Python, FastAPI").
+    detected_skills = extract_skills_from_text(raw_text, SKILL_VOCABULARY)
+    if detected_skills:
+        structured.required_skills = list(
+            dict.fromkeys([*structured.required_skills, *detected_skills])
+        )
+
+    detected_tools = extract_skills_from_text(raw_text, TOOLS_VOCABULARY)
+    if detected_tools:
+        structured.technical_tools = list(
+            dict.fromkeys([*structured.technical_tools, *detected_tools])
+        )
 
     return structured

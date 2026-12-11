@@ -19,7 +19,7 @@ services:
       - key: GEMINI_MODEL
         value: gemini-2.5-flash
       - key: GEMINI_FALLBACK_MODEL
-        value: gemini-flash-latest
+        value: gemini-2.5-flash,gemini-flash-latest
       - key: GEMINI_TIMEOUT_SECONDS
         value: "60"
       - key: EMBEDDING_MODEL

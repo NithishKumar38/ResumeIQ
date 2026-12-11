@@ -7,17 +7,67 @@ or missing skill categories based on resume and job description content.
 from typing import List, Dict, Set
 
 
+# Canonical lowercase vocabulary shared by resume and job-description
+# extraction. Matching is case-insensitive and substring based, so multi-word
+# entries and symbols such as "c++" work without extra tokenisation.
+SKILL_VOCABULARY: List[str] = [
+    # Languages
+    "python", "javascript", "typescript", "java", "kotlin", "swift", "c++", "c#",
+    "c", "ruby", "php", "go", "golang", "rust", "scala", "perl", "r", "matlab",
+    "bash", "shell", "powershell", "sql", "pl/sql", "nosql",
+    # Frontend
+    "react", "react native", "angular", "vue", "svelte", "next.js", "nuxt",
+    "redux", "tailwind", "bootstrap", "html", "css", "sass", "webpack", "vite",
+    # Backend / frameworks
+    "django", "flask", "fastapi", "spring", "spring boot", "express", "nestjs",
+    "rails", "laravel", ".net", "asp.net", "graphql", "rest", "grpc", "microservices",
+    # Data / databases
+    "postgresql", "postgres", "mysql", "sqlite", "mongodb", "redis", "elasticsearch",
+    "cassandra", "dynamodb", "oracle", "sql server", "snowflake", "bigquery",
+    "pandas", "numpy", "scipy", "spark", "hadoop", "kafka", "airflow", "dbt",
+    "tableau", "power bi", "looker",
+    # ML / AI
+    "machine learning", "deep learning", "nlp", "computer vision", "pytorch",
+    "tensorflow", "scikit-learn", "keras", "langchain", "llm", "openai", "gemini",
+    "hugging face", "transformers", "rag",
+    # Cloud / DevOps
+    "aws", "azure", "gcp", "google cloud", "docker", "kubernetes", "terraform",
+    "ansible", "jenkins", "github actions", "gitlab ci", "ci/cd", "linux", "nginx",
+    "serverless", "lambda", "s3", "ec2",
+    # Practices / tooling
+    "git", "github", "gitlab", "jira", "confluence", "agile", "scrum", "kanban",
+    "tdd", "unit testing", "pytest", "jest", "selenium", "cypress", "postman",
+    "oop", "data structures", "algorithms", "system design", "api design",
+]
+
+# Subset used to populate job "technical_tools" requirements.
+TOOLS_VOCABULARY: List[str] = [
+    "docker", "kubernetes", "terraform", "ansible", "jenkins", "github actions",
+    "gitlab ci", "git", "github", "gitlab", "jira", "confluence", "postman",
+    "webpack", "vite", "nginx", "linux", "aws", "azure", "gcp", "google cloud",
+    "s3", "ec2", "lambda", "tableau", "power bi", "airflow", "dbt", "spark",
+    "pytest", "jest", "selenium", "cypress",
+]
+
+
 def normalize_skill(skill: str) -> str:
     """Normalize a skill string for comparison."""
     return skill.strip().lower()
 
 
 def extract_skills_from_text(text: str, known_skills: List[str]) -> List[str]:
-    """Extract known skills found in text using case-insensitive matching."""
-    text_lower = text.lower()
-    found = []
+    """Extract known skills found in text using whole-token matching.
+
+    Word boundaries are enforced so short names ("go", "r") and substrings
+    ("sql" inside "mysql") do not create false positives. Skills containing
+    symbols (c++, c#, .net) are handled by the same lookaround rules.
+    """
+    import re
+
+    found: List[str] = []
     for skill in known_skills:
-        if skill.lower() in text_lower:
+        pattern = rf"(?<![A-Za-z0-9+#.]){re.escape(skill)}(?![A-Za-z0-9+#])"
+        if re.search(pattern, text, re.IGNORECASE):
             found.append(skill)
     return list(dict.fromkeys(found))
 
