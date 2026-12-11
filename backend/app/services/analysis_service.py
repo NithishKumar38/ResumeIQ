@@ -130,9 +130,20 @@ class AnalysisService:
         # 8. LLM analysis
         self._mark_stage(db_analysis, "llm_analysis")
         analysis_prompt = get_analysis_prompt(resume.extracted_text or "", job.description)
-        llm_response = invoke_llm(analysis_prompt)
         from app.extraction.structured_extractor import AnalysisResult
-        analysis_result = parse_llm_json(llm_response.content, AnalysisResult)
+        llm_error = None
+        try:
+            llm_response = invoke_llm(analysis_prompt)
+            analysis_result = parse_llm_json(llm_response.content, AnalysisResult)
+        except Exception as exc:
+            # The LLM is advisory: deterministic matching and scoring still
+            # produce a usable report if the model is unavailable or returns
+            # malformed output.
+            logger.warning("LLM analysis failed: %s", exc, exc_info=True)
+            llm_error = f"{type(exc).__name__}: {exc}"
+            analysis_result = AnalysisResult(
+                summary="LLM analysis unavailable; deterministic scoring used."
+            )
 
         # 9. Deterministic scoring
         self._mark_stage(db_analysis, "scoring")
@@ -180,6 +191,8 @@ class AnalysisService:
             "status": "completed",
             "stage": "completed",
         }
+        if llm_error:
+            analysis_data["llm_error"] = llm_error
 
         # Update the analysis record created as "processing" by the route
         if db_analysis:
