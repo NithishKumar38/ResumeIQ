@@ -30,10 +30,26 @@ def run_analysis_background(
 ):
     """Run analysis in the background (called by FastAPI BackgroundTasks)."""
     from app.database.connection import SessionLocal
-    from app.services.analysis_service import AnalysisService
 
     db = SessionLocal()
     try:
+        # Record that the background task actually started before doing any
+        # heavy imports or model loading, so stalls are visible to polling.
+        queued = db.query(ResumeAnalysis).filter(
+            ResumeAnalysis.resume_id == resume_id,
+            ResumeAnalysis.job_id == job_id,
+            ResumeAnalysis.user_id == user_id,
+        ).order_by(ResumeAnalysis.created_at.desc()).first()
+        if queued:
+            data = dict(queued.analysis_data or {})
+            data["status"] = "processing"
+            data["stage"] = "queued"
+            queued.analysis_data = data
+            db.add(queued)
+            db.commit()
+
+        from app.services.analysis_service import AnalysisService
+
         vector_store = get_vector_store()
         service = AnalysisService(db=db, vector_store=vector_store)
         service.run_analysis(
