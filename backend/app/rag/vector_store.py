@@ -7,14 +7,17 @@ similarity search with metadata filtering.
 import json
 from typing import List, Dict, Optional
 from uuid import UUID
-from supabase import Client
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from supabase import Client
 
 from app.config import settings
 from app.rag.embeddings import embedding_model
 
 
 class VectorStore:
-    def __init__(self, supabase_client: Client):
+    def __init__(self, supabase_client: "Client"):
         self.client = supabase_client
 
     def store_chunks(

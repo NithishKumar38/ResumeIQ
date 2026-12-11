@@ -1,10 +1,5 @@
 """PDF text extraction using PyMuPDF (fitz)."""
 
-try:
-    import fitz  # PyMuPDF
-except ImportError:
-    fitz = None
-
 
 def extract_text(file_path: str) -> str:
     """Extract all text from a PDF file.
@@ -12,6 +7,11 @@ def extract_text(file_path: str) -> str:
     Returns the concatenated text of all pages.
     Raises ValueError if PyMuPDF is not installed or the PDF is corrupted.
     """
+    try:
+        import pymupdf as fitz
+    except ImportError:
+        fitz = None
+
     if fitz is None:
         raise ValueError(
             "PyMuPDF (fitz) is not installed. Install it with: pip install pymupdf"

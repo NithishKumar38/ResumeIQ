@@ -5,8 +5,6 @@ from uuid import UUID
 from sqlalchemy.orm import Session
 
 from app.database.connection import get_db_session
-from app.services.analysis_service import AnalysisService
-from app.rag.vector_store import VectorStore
 from app.database.models import ResumeAnalysis
 
 router = APIRouter()
@@ -17,6 +15,8 @@ def get_vector_store():
     try:
         from supabase import create_client
         from app.config import settings
+        from app.rag.vector_store import VectorStore
+
         client = create_client(settings.SUPABASE_URL, settings.SUPABASE_SERVICE_ROLE_KEY)
         return VectorStore(client)
     except Exception:
@@ -30,6 +30,8 @@ def run_analysis_background(
 ):
     """Run analysis in the background (called by FastAPI BackgroundTasks)."""
     from app.database.connection import SessionLocal
+    from app.services.analysis_service import AnalysisService
+
     db = SessionLocal()
     try:
         vector_store = get_vector_store()

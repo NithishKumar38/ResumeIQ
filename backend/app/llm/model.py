@@ -4,8 +4,6 @@ The model name is configurable through the GEMINI_MODEL environment variable.
 Supports structured JSON output for reliable, typed responses.
 """
 
-from langchain_google_genai import ChatGoogleGenerativeAI
-
 from app.config import settings
 
 
@@ -14,6 +12,8 @@ def get_llm(temperature: float = 0.1, max_tokens: int | None = None):
 
     The model version is read from settings.GEMINI_MODEL, not hardcoded.
     """
+    from langchain_google_genai import ChatGoogleGenerativeAI
+
     return ChatGoogleGenerativeAI(
         model=settings.GEMINI_MODEL,
         temperature=temperature,
