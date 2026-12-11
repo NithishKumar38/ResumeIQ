@@ -1,5 +1,5 @@
 """Job description upload and text submission endpoints."""
-
+from typing import Optional
 from fastapi import APIRouter, UploadFile, File, Form, HTTPException, Depends
 from uuid import UUID
 from sqlalchemy.orm import Session

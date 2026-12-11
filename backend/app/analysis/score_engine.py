@@ -12,7 +12,7 @@ Total: 100
 The LLM does NOT invent the final score. This engine computes it
 from evidence extracted by the parsing and matching modules.
 """
-
+from typing import List
 # Category weights (must sum to 100)
 WEIGHTS = {
     "technical_skills": 35,
