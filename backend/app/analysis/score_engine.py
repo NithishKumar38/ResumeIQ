@@ -24,6 +24,23 @@ WEIGHTS = {
 }
 
 
+def technical_skill_score(
+    matched: int,
+    related: int,
+    required_count: int,
+    related_weight: float = 0.5,
+) -> float:
+    """Percentage of required skills covered.
+
+    Direct matches count fully, related skills (e.g. PostgreSQL for SQL) count
+    partially. Returns 0-100.
+    """
+    if required_count <= 0:
+        return 0.0
+    credit = matched + related * related_weight
+    return min(100.0, (credit / required_count) * 100.0)
+
+
 def compute_category_score(
     raw_score: float,
     weight: int,

@@ -17,7 +17,7 @@ from app.analysis.skill_matcher import SkillMatcher
 from app.analysis.experience_matcher import ExperienceMatcher
 from app.analysis.project_matcher import ProjectMatcher
 from app.analysis.education_matcher import EducationMatcher
-from app.analysis.score_engine import compute_total_score, explain_scores
+from app.analysis.score_engine import compute_total_score, explain_scores, technical_skill_score
 from app.analysis.gap_analyzer import GapAnalyzer
 from app.analysis.suggestion_generator import SuggestionGenerator
 from app.llm.model import invoke_llm
@@ -137,7 +137,11 @@ class AnalysisService:
         # 9. Deterministic scoring
         self._mark_stage(db_analysis, "scoring")
         category_scores = {
-            "technical_skills": len(skill_result["matched"]) / max(len(jd_structured.required_skills), 1) * 100,
+            "technical_skills": technical_skill_score(
+                matched=len(skill_result["matched"]),
+                related=len(skill_result["related"]),
+                required_count=len(jd_structured.required_skills),
+            ),
             "experience": sum(e["relevance_score"] for e in experience_results) / max(len(experience_results), 1),
             "education": education_result["score"],
             "projects": sum(p["relevance_score"] for p in project_results) / max(len(project_results), 1),

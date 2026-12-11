@@ -55,6 +55,37 @@ def normalize_skill(skill: str) -> str:
     return skill.strip().lower()
 
 
+# Related skills used for partial matching when the resume lists an equivalent
+# or closely related technology instead of the exact requirement.
+DEFAULT_RELATED_SKILLS: Dict[str, List[str]] = {
+    "sql": ["postgresql", "postgres", "mysql", "sqlite", "sql server", "oracle", "pl/sql"],
+    "postgresql": ["sql", "postgres", "mysql"],
+    "postgres": ["sql", "postgresql"],
+    "mysql": ["sql", "postgresql"],
+    "javascript": ["typescript", "react", "vue", "angular", "next.js"],
+    "typescript": ["javascript"],
+    "react": ["javascript", "react native", "next.js"],
+    "angular": ["typescript", "javascript"],
+    "vue": ["javascript", "typescript"],
+    "next.js": ["react", "javascript"],
+    "node.js": ["javascript", "express"],
+    "aws": ["azure", "gcp", "google cloud"],
+    "azure": ["aws", "gcp", "google cloud"],
+    "gcp": ["aws", "azure", "google cloud"],
+    "docker": ["kubernetes"],
+    "kubernetes": ["docker"],
+    "rest": ["graphql", "grpc"],
+    "graphql": ["rest"],
+    "machine learning": ["deep learning", "pytorch", "tensorflow", "scikit-learn"],
+    "deep learning": ["machine learning", "pytorch", "tensorflow"],
+    "pytorch": ["tensorflow", "machine learning"],
+    "tensorflow": ["pytorch", "machine learning"],
+    "ci/cd": ["jenkins", "github actions", "gitlab ci"],
+    "jenkins": ["ci/cd", "github actions", "gitlab ci"],
+    "github actions": ["ci/cd", "jenkins", "gitlab ci"],
+}
+
+
 def extract_skills_from_text(text: str, known_skills: List[str]) -> List[str]:
     """Extract known skills found in text using whole-token matching.
 
@@ -95,7 +126,11 @@ def classify_skills(
     missing_required: List[str] = []
     missing_preferred: List[str] = []
 
-    related_map = related_skill_map or {}
+    # Normalize map keys/values so lookups work regardless of case.
+    related_map = {
+        normalize_skill(key): [normalize_skill(v) for v in values]
+        for key, values in (related_skill_map or {}).items()
+    }
 
     for skill in job_required_skills:
         norm = normalize_skill(skill)
@@ -104,8 +139,8 @@ def classify_skills(
         else:
             # Check related skills
             found_related = False
-            for rel in related_map.get(skill, []):
-                if normalize_skill(rel) in resume_set:
+            for rel in related_map.get(norm, []):
+                if rel in resume_set:
                     related.append(skill)
                     found_related = True
                     break
@@ -119,8 +154,8 @@ def classify_skills(
                 matched.append(skill)
         else:
             found_related = False
-            for rel in related_map.get(skill, []):
-                if normalize_skill(rel) in resume_set:
+            for rel in related_map.get(norm, []):
+                if rel in resume_set:
                     if skill not in related:
                         related.append(skill)
                     found_related = True
