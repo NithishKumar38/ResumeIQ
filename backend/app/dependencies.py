@@ -13,8 +13,4 @@ def get_settings():
 
 def get_db():
     """Yield a SQLAlchemy database session and close it after use."""
-    db = get_db_session()
-    try:
-        yield db
-    finally:
-        db.close()
+    yield from get_db_session()

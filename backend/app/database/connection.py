@@ -11,5 +11,15 @@ Base = declarative_base()
 
 
 def get_db_session():
-    """Create and return a new SQLAlchemy session."""
-    return SessionLocal()
+    """Yield a SQLAlchemy session and always close it after the request.
+
+    FastAPI treats generator dependencies specially: the code after ``yield``
+    runs when the request finishes. Returning a session directly (the old
+    behaviour) leaked a pooled connection on every request, eventually
+    exhausting the pool during analysis-status polling.
+    """
+    db = SessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()
