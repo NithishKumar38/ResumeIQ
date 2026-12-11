@@ -15,6 +15,7 @@ export default function AnalyzeResume() {
   const [uploadingJobFile, setUploadingJobFile] = useState(false);
   const [polling, setPolling] = useState(false);
   const [pollProgress, setPollProgress] = useState(0);
+  const [pollStage, setPollStage] = useState(null);
   const { analyze, analyzing, error } = useAnalysis();
 
   const handleJobFileUpload = async (file, fileName) => {
@@ -83,10 +84,13 @@ export default function AnalyzeResume() {
 
   const pollForAnalysis = async (analysisId) => {
     const maxAttempts = 60; // Poll for up to 5 minutes (5 seconds * 60)
+    let consecutiveErrors = 0;
     for (let i = 0; i < maxAttempts; i++) {
       setPollProgress(Math.round(((i + 1) / maxAttempts) * 100));
       try {
         const status = await api.get(`/api/analysis/${analysisId}/status`);
+        consecutiveErrors = 0;
+        setPollStage(status.data.stage || null);
         if (status.data.status === 'completed') {
           setPolling(false);
           setPollProgress(100);
@@ -95,18 +99,28 @@ export default function AnalyzeResume() {
         } else if (status.data.status === 'failed') {
           setPolling(false);
           setPollProgress(0);
+          setPollStage(null);
           toast.error(status.data.error || 'Analysis failed');
           return;
         }
         // Still processing, wait 5 seconds before next poll
         await new Promise((resolve) => setTimeout(resolve, 5000));
       } catch (err) {
+        consecutiveErrors += 1;
         console.error('Polling error:', err);
+        if (consecutiveErrors >= 5) {
+          setPolling(false);
+          setPollProgress(0);
+          setPollStage(null);
+          toast.error('Lost connection to the analysis service. Please try again.');
+          return;
+        }
         await new Promise((resolve) => setTimeout(resolve, 5000));
       }
     }
     setPolling(false);
     setPollProgress(0);
+    setPollStage(null);
     toast.error('Analysis timed out. Please try again.');
   };
 
@@ -186,7 +200,7 @@ export default function AnalyzeResume() {
             />
           </div>
           <p className="text-sm text-slate-500 mt-3">
-            This may take a few minutes. You will be redirected to results automatically.
+            {pollStage ? `Current step: ${pollStage.replace(/_/g, ' ')}` : 'This may take a few minutes. You will be redirected to results automatically.'}
           </p>
         </div>
       )}

@@ -18,7 +18,9 @@ class Settings(BaseSettings):
 
     # LLM (Google Gemini)
     GEMINI_API_KEY: str
-    GEMINI_MODEL: str = "gemini-1.5-flash-latest"
+    GEMINI_MODEL: str = "gemini-2.5-flash"
+    GEMINI_FALLBACK_MODEL: str = "gemini-flash-latest"
+    GEMINI_TIMEOUT_SECONDS: int = 60
 
     # Embeddings
     EMBEDDING_MODEL: str = "sentence-transformers/all-MiniLM-L6-v2"

@@ -20,7 +20,7 @@ from app.analysis.education_matcher import EducationMatcher
 from app.analysis.score_engine import compute_total_score, explain_scores
 from app.analysis.gap_analyzer import GapAnalyzer
 from app.analysis.suggestion_generator import SuggestionGenerator
-from app.llm.model import get_llm
+from app.llm.model import invoke_llm
 from app.llm.prompts import get_analysis_prompt
 from app.llm.structured_output import parse_llm_json
 
@@ -40,7 +40,6 @@ class AnalysisService:
         self.education_matcher = EducationMatcher()
         self.gap_analyzer = GapAnalyzer()
         self.suggestion_generator = SuggestionGenerator()
-        self.llm = get_llm()
 
     def _mark_stage(self, db_analysis: ResumeAnalysis | None, stage: str) -> None:
         """Persist the current analysis stage so polling can show progress."""
@@ -131,7 +130,7 @@ class AnalysisService:
         # 8. LLM analysis
         self._mark_stage(db_analysis, "llm_analysis")
         analysis_prompt = get_analysis_prompt(resume.extracted_text or "", job.description)
-        llm_response = self.llm.invoke(analysis_prompt)
+        llm_response = invoke_llm(analysis_prompt)
         from app.extraction.structured_extractor import AnalysisResult
         analysis_result = parse_llm_json(llm_response.content, AnalysisResult)
 
