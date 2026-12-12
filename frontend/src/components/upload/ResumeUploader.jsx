@@ -7,7 +7,7 @@ import toast from 'react-hot-toast';
 export default function ResumeUploader({ userId, onResumeUploaded }) {
   const [file, setFile] = useState(null);
   const [preview, setPreview] = useState(null);
-  const { upload, uploading, progress, error, resume } = useResumeUpload();
+  const { upload, uploading, progress, phase, elapsed, error, resume, reset } = useResumeUpload();
 
   const handleFileChange = (e) => {
     const selectedFile = e.target.files[0];
@@ -19,6 +19,7 @@ export default function ResumeUploader({ userId, onResumeUploaded }) {
       return;
     }
 
+    reset();
     setFile(selectedFile);
     setPreview(URL.createObjectURL(selectedFile));
   };
@@ -36,6 +37,7 @@ export default function ResumeUploader({ userId, onResumeUploaded }) {
   const removeFile = () => {
     setFile(null);
     setPreview(null);
+    reset();
     if (preview) URL.revokeObjectURL(preview);
   };
 
@@ -93,25 +95,51 @@ export default function ResumeUploader({ userId, onResumeUploaded }) {
         </div>
       )}
 
-      {file && !uploading && (
+      {file && !uploading && !resume && (
         <button
           onClick={handleUpload}
           disabled={uploading}
           className="btn-primary w-full"
         >
-          {uploading ? 'Uploading...' : 'Process Resume'}
+          Process Resume
         </button>
+      )}
+
+      {file && resume && !uploading && (
+        <p className="text-sm text-green-700 bg-green-50 border border-green-200 rounded-lg px-4 py-3">
+          Resume uploaded and parsed successfully.
+        </p>
       )}
 
       {uploading && (
         <div className="space-y-2">
           <div className="flex justify-between text-sm">
-            <span className="text-slate-500">Processing</span>
-            <span className="text-primary-600 font-medium">{progress}%</span>
+            <span className="text-slate-500">
+              {phase === 'processing'
+                ? 'Processing on the server'
+                : phase === 'uploading'
+                  ? 'Uploading'
+                  : 'Processing'}
+            </span>
+            <span className="text-primary-600 font-medium">
+              {phase === 'processing' ? `${elapsed}s` : `${progress}%`}
+            </span>
           </div>
-          <div className="w-full bg-slate-200 rounded-full h-2">
-            <div className="bg-primary-600 h-2 rounded-full" style={{ width: `${progress}%` }} />
+          <div className="w-full bg-slate-200 rounded-full h-2 overflow-hidden">
+            {phase === 'processing' ? (
+              <div className="bg-primary-600 h-2 w-full animate-pulse" />
+            ) : (
+              <div
+                className="bg-primary-600 h-2 rounded-full transition-all"
+                style={{ width: `${progress}%` }}
+              />
+            )}
           </div>
+          {phase === 'processing' && elapsed >= 8 && (
+            <p className="text-xs text-slate-500">
+              The server is starting up — the first request can take up to a minute.
+            </p>
+          )}
         </div>
       )}
     </div>

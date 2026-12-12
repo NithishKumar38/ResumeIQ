@@ -53,7 +53,8 @@ export default function JobDescriptionInput({ userId, onJobDescriptionReady }) {
       formData.append('user_id', userId);
 
       const response = await api.post('/api/job-description/text', formData, {
-        headers: { 'Content-Type': 'multipart/form-data' },
+        // Let the browser set the multipart boundary itself.
+        headers: { 'Content-Type': undefined },
       });
 
       const jobData = response.data;
