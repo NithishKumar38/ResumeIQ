@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useResumeUpload } from '../hooks/useResumeUpload';
 import { useAnalysis } from '../hooks/useAnalysis';
 import ResumeUploader from '../components/upload/ResumeUploader';
@@ -17,6 +17,9 @@ export default function AnalyzeResume() {
   const [pollProgress, setPollProgress] = useState(0);
   const [pollStage, setPollStage] = useState(null);
   const { analyze, analyzing, error } = useAnalysis();
+  // Guards against duplicate submissions from a fast double click or a
+  // replayed click before React re-renders the disabled button.
+  const submitInFlight = useRef(false);
 
   const handleJobFileUpload = async (file, fileName) => {
     setUploadingJobFile(true);
@@ -26,7 +29,7 @@ export default function AnalyzeResume() {
       formData.append('user_id', userId);
 
       const response = await api.post('/api/job-description/upload', formData, {
-        headers: { 'Content-Type': 'multipart/form-data' },
+        headers: { 'Content-Type': undefined },
       });
 
       setJobResult(response.data);
@@ -41,7 +44,15 @@ export default function AnalyzeResume() {
   };
 
   const handleAnalyze = async () => {
+    if (submitInFlight.current) return;
+    submitInFlight.current = true;
+
+    const releaseGuard = () => {
+      submitInFlight.current = false;
+    };
+
     if (!resumeResult) {
+      releaseGuard();
       toast.error('Please upload a resume first');
       return;
     }
@@ -51,6 +62,7 @@ export default function AnalyzeResume() {
     if (jobResult && jobResult.file) {
       const uploaded = await handleJobFileUpload(jobResult.file, jobResult.fileName);
       if (!uploaded) {
+        releaseGuard();
         toast.error('Failed to process job description file');
         return;
       }
@@ -58,6 +70,7 @@ export default function AnalyzeResume() {
     }
 
     if (!finalJobResult || !finalJobResult.job_id) {
+      releaseGuard();
       toast.error('Please provide a job description');
       return;
     }
@@ -79,6 +92,8 @@ export default function AnalyzeResume() {
     } catch (err) {
       // Error handled by hook
       toast.error(err.response?.data?.detail || 'Analysis failed');
+    } finally {
+      releaseGuard();
     }
   };
 

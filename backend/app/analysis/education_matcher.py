@@ -21,7 +21,7 @@ class EducationMatcher:
             # Check for degree keywords
             for edu in resume_education:
                 degree = (edu.get("degree") or "").lower()
-                if any(k in degree for k in ["bachelor", "master", "phd", "bs", "ms", "b.tech", "m.tech"]):
+                if any(k in degree for k in ["bachelor", "master", "phd", "bs", "ms", "b.tech", "m.tech", "b.e.", "m.e."]):
                     score = max(score, 90)
                     break
 

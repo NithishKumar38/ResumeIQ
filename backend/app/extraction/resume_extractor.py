@@ -6,6 +6,7 @@ information that is absent from the source document.
 
 from pydantic import BaseModel, Field
 from typing import List, Optional
+import re
 
 
 class Education(BaseModel):
@@ -118,14 +119,28 @@ SECTION_ALIASES = {
     },
     "projects": {"projects", "personal projects", "academic projects", "selected projects"},
     "certifications": {"certifications", "certificates", "licenses", "certifications & licenses"},
-    "achievements": {"achievements", "awards", "honors", "accomplishments"},
+    "achievements": {
+        "achievements", "technical achievements", "key achievements",
+        "awards", "awards and honors", "honors",
+    },
     "skills": {"skills", "technical skills", "core skills", "technologies", "tech stack"},
 }
 
+_MONTH_YEAR = r"(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s*\d{4}"
+
 DATE_RANGE_RE = (
-    r"((?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s*\d{4}|\d{4})"
+    rf"({_MONTH_YEAR}|\d{{4}})"
     r"\s*(?:-|–|—|to)\s*"
-    r"((?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s*\d{4}|\d{4}|present|current)"
+    rf"({_MONTH_YEAR}|\d{{4}}|present|current)"
+)
+
+# A line that is nothing but a date (or date range), e.g. "Jun 2026" or
+# "Sep 2026 – Nov 2026". Many PDF layouts put the date on its own line,
+# directly under the role/project title.
+DATE_ONLY_RE = re.compile(
+    rf"^(?:{_MONTH_YEAR}|\d{{4}})"
+    rf"(?:\s*(?:-|–|—|to)\s*(?:{_MONTH_YEAR}|\d{{4}}|present|current))?$",
+    re.IGNORECASE,
 )
 
 DEGREE_KEYWORDS = (
@@ -173,77 +188,173 @@ def _clean_entry_lines(lines: list[str]) -> list[str]:
 
 
 def _parse_education(lines: list[str]) -> list[Education]:
-    """Parse education entries from lines containing degrees or institutions."""
-    import re
+    """Parse education entries from lines containing degrees or institutions.
 
-    entries: list[Education] = []
-    for line in _clean_entry_lines(lines):
-        lower = line.lower()
-        if not (any(k in lower for k in DEGREE_KEYWORDS) or any(k in lower for k in INSTITUTION_KEYWORDS)):
-            continue
+    Handles both one-line entries ("B.Tech in CS, XYZ University, 2019") and
+    layouts that spread an entry over several lines (institution, then dates,
+    then the degree).
+    """
 
-        parts = [p.strip() for p in re.split(r"\s*[|,–—]\s*|\s+at\s+", line) if p.strip()]
-        degree = next(
-            (p for p in parts if any(k in p.lower() for k in DEGREE_KEYWORDS)),
-            line,
+    def _contains_keyword(text: str, keywords) -> bool:
+        lower = text.lower()
+        return any(
+            re.search(rf"(?<![a-z]){re.escape(k)}(?![a-z])", lower) for k in keywords
         )
-        institution = next(
-            (p for p in parts if any(k in p.lower() for k in INSTITUTION_KEYWORDS)),
-            None,
-        )
-        year_match = re.search(
+
+    def is_degree(text: str) -> bool:
+        # Whole-word matching so "Coimbatore" does not match "mba".
+        return _contains_keyword(text, DEGREE_KEYWORDS)
+
+    def is_institution(text: str) -> bool:
+        return _contains_keyword(text, INSTITUTION_KEYWORDS)
+
+    def split_parts(text: str) -> list[str]:
+        return [p.strip() for p in re.split(r"\s*[|,–—]\s*|\s+at\s+", text) if p.strip()]
+
+    def find_year(text: str) -> str | None:
+        match = re.search(
             r"((?:19|20)\d{2})(?:\s*(?:-|–|—|to)\s*((?:19|20)\d{2}|present|current))?",
-            line,
+            text,
             re.IGNORECASE,
         )
-        field_match = re.search(r"(?i)\bin\s+([A-Za-z &]+)", degree)
+        if not match:
+            return None
+        return match.group(2) or match.group(1)
 
-        entries.append(
-            Education(
-                degree=degree,
-                institution=institution,
-                graduation_year=year_match.group(2) or year_match.group(1) if year_match else None,
-                field_of_study=field_match.group(1).strip() if field_match else None,
+    def new_entry() -> dict:
+        return {
+            "degree": None,
+            "institution": None,
+            "graduation_year": None,
+            "field_of_study": None,
+        }
+
+    entries: list[Education] = []
+    current = None
+
+    def flush() -> None:
+        nonlocal current
+        if current and (current["degree"] or current["institution"]):
+            entries.append(Education(**current))
+        current = None
+
+    for line in _clean_entry_lines(lines):
+        has_degree = is_degree(line)
+        has_institution = is_institution(line)
+        year = find_year(line)
+        if not (has_degree or has_institution or year):
+            continue
+
+        # A single line that names both the degree and the school is complete.
+        if has_degree and has_institution:
+            flush()
+            parts = split_parts(line)
+            degree = next((p for p in parts if is_degree(p)), line)
+            field_match = re.search(r"(?i)\bin\s+([A-Za-z &]+)", degree)
+            entries.append(
+                Education(
+                    degree=degree,
+                    institution=next((p for p in parts if is_institution(p)), None),
+                    graduation_year=year,
+                    field_of_study=field_match.group(1).strip() if field_match else None,
+                )
             )
-        )
-        if len(entries) >= 5:
-            break
+            if len(entries) >= 5:
+                break
+            continue
 
-    return entries
+        # A repeated degree or school marks the start of the next entry.
+        if current is None:
+            current = new_entry()
+        elif (has_degree and current["degree"]) or (
+            has_institution and current["institution"]
+        ):
+            flush()
+            current = new_entry()
+
+        if has_degree and not current["degree"]:
+            current["degree"] = line
+            field_match = re.search(r"(?i)\bin\s+([A-Za-z &]+)", line)
+            if field_match:
+                current["field_of_study"] = field_match.group(1).strip()
+        if has_institution and not current["institution"]:
+            parts = split_parts(line)
+            current["institution"] = next(
+                (p for p in parts if is_institution(p)), line
+            )
+        if year and not current["graduation_year"]:
+            current["graduation_year"] = year
+
+    flush()
+    return entries[:5]
 
 
 def _parse_experience(lines: list[str]) -> list[Experience]:
     """Parse experience entries, using date ranges as entry boundaries."""
-    import re
-
     entries: list[Experience] = []
     current: Experience | None = None
 
-    for line in _clean_entry_lines(lines):
-        date_match = re.search(DATE_RANGE_RE, line, re.IGNORECASE)
-        is_header = bool(date_match) and len(line) <= 140
+    def split_header(text: str) -> list[str]:
+        parts = [
+            p.strip()
+            for p in re.split(r"\s*[|–—]\s*|\s+at\s+|,\s*", text)
+            if p.strip()
+        ]
+        return [
+            p
+            for p in parts
+            if not re.search(r"\b(?:19|20)\d{2}\b", p)
+            and not re.fullmatch(r"(?i)present|current", p)
+        ]
 
-        if is_header:
-            if current:
-                entries.append(current)
-            parts = [p.strip() for p in re.split(r"\s*[|–—]\s*|\s+at\s+|,\s*", line) if p.strip()]
-            title = parts[0] if parts else line
-            company = None
-            for part in parts[1:]:
-                if not re.search(r"\b(?:19|20)\d{2}\b", part) and not re.search(
-                    r"(?i)present|current", part
-                ):
-                    company = part
-                    break
-            current = Experience(
-                title=title,
-                company=company,
-                start_date=date_match.group(1).strip(),
-                end_date=date_match.group(2).strip(),
-                description="",
-            )
-        elif current is not None:
-            current.description = f"{current.description} {line}".strip()
+    def detach_title(entry: Experience, title_line: str) -> None:
+        """Undo an earlier append of the next entry's title as a description."""
+        if not title_line or not entry.description:
+            return
+        description = entry.description
+        if description == title_line:
+            entry.description = None
+        elif description.endswith(" " + title_line):
+            entry.description = description[: -len(title_line) - 1].strip() or None
+
+    cleaned = _clean_entry_lines(lines)
+    for index, line in enumerate(cleaned):
+        date_match = re.search(DATE_RANGE_RE, line, re.IGNORECASE)
+        if not date_match or len(line) > 140:
+            if current is not None:
+                current.description = f"{current.description} {line}".strip()
+            continue
+
+        remainder = (
+            line[: date_match.start()] + " " + line[date_match.end() :]
+        ).strip(" |,;–—-")
+        title_line = None
+        if not remainder and index > 0:
+            previous = cleaned[index - 1]
+            if (
+                not re.search(DATE_RANGE_RE, previous, re.IGNORECASE)
+                and len(previous) <= 120
+                and not previous.endswith((".", ",", ";"))
+            ):
+                title_line = previous
+
+        if current is not None:
+            detach_title(current, title_line or "")
+            entries.append(current)
+
+        header = title_line or remainder
+        parts = split_header(header) if header else []
+        title = parts[0] if parts else (header or line)
+        company = next(
+            (p for p in parts[1:] if p.lower() != title.lower()), None
+        )
+        current = Experience(
+            title=title[:160],
+            company=company[:160] if company else None,
+            start_date=date_match.group(1).strip(),
+            end_date=date_match.group(2).strip(),
+            description="",
+        )
 
     if current:
         entries.append(current)
@@ -263,37 +374,82 @@ def _parse_experience(lines: list[str]) -> list[Experience]:
 
 
 def _parse_projects(lines: list[str]) -> list[Project]:
-    """Parse project blocks separated by blank lines or bullets."""
+    """Parse project blocks, tolerating dates and wrapped bullets."""
     from app.extraction.skill_extractor import SKILL_VOCABULARY, extract_skills_from_text
 
-    blocks: list[list[str]] = []
-    current: list[str] = []
-    for raw in lines:
-        if not raw.strip():
-            if current:
-                blocks.append(current)
-                current = []
-        else:
-            current.append(raw)
-    if current:
-        blocks.append(current)
+    def is_bullet(text: str) -> bool:
+        return text.strip().startswith(("•", "●", "▪", "-", "*"))
 
-    # No blank lines: fall back to one block per bulleted entry.
-    if len(blocks) == 1 and len(blocks[0]) > 6:
-        bullets = [line for line in blocks[0] if line.strip().startswith(("•", "●", "▪", "-"))]
-        if len(bullets) > 1:
-            blocks = [[line] for line in blocks[0] if line not in bullets] + [[b] for b in bullets]
+    def is_title(text: str, next_line: str) -> bool:
+        text = text.strip()
+        if not text or is_bullet(text) or len(text) > 120:
+            return False
+        if DATE_ONLY_RE.match(text) or text.endswith((".", ",", ";", ":")):
+            return False
+        next_line = next_line.strip()
+        if not next_line:
+            return False
+        # A title is followed by its date line or directly by bullets.
+        return bool(DATE_ONLY_RE.match(next_line)) or is_bullet(next_line)
+
+    stripped = [line.strip() for line in lines]
+    blocks: list[list[str]] = []
+    index = 0
+    while index < len(stripped):
+        next_line = stripped[index + 1] if index + 1 < len(stripped) else ""
+        if not is_title(stripped[index], next_line):
+            index += 1
+            continue
+
+        block = [stripped[index]]
+        index += 1
+        while index < len(stripped):
+            following = stripped[index + 1] if index + 1 < len(stripped) else ""
+            if is_title(stripped[index], following):
+                break
+            block.append(stripped[index])
+            index += 1
+        blocks.append(block)
+
+    # No recognizable titles: fall back to blank-line separated blocks.
+    if not blocks:
+        current: list[str] = []
+        for raw in lines:
+            if not raw.strip():
+                if current:
+                    blocks.append(current)
+                    current = []
+            else:
+                current.append(raw)
+        if current:
+            blocks.append(current)
+
+        # Still one block: fall back to one block per bulleted entry.
+        if len(blocks) == 1 and len(blocks[0]) > 6:
+            bullets = [
+                line
+                for line in blocks[0]
+                if line.strip().startswith(("•", "●", "▪", "-"))
+            ]
+            if len(bullets) > 1:
+                blocks = [[line] for line in blocks[0] if line not in bullets] + [
+                    [b] for b in bullets
+                ]
 
     projects: list[Project] = []
     for block in blocks:
         cleaned = _clean_entry_lines(block)
         if not cleaned:
             continue
-        name = cleaned[0][:120]
-        description = " ".join(cleaned[1:]) or None
+        body = [line for line in cleaned[1:] if not DATE_ONLY_RE.match(line)]
+        description = " ".join(body) or None
         technologies = extract_skills_from_text(" ".join(cleaned), SKILL_VOCABULARY)
         projects.append(
-            Project(name=name, description=description, technologies=technologies)
+            Project(
+                name=cleaned[0][:120],
+                description=description,
+                technologies=technologies,
+            )
         )
         if len(projects) >= 10:
             break

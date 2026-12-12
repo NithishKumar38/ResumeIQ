@@ -18,7 +18,9 @@ class ProjectMatcher:
 
         for proj in resume_projects:
             score = 40  # base score for having a project
-            proj_text = (proj.get("description", "") + " " + " ".join(proj.get("technologies", []))).lower()
+            description = proj.get("description") or ""
+            technologies = proj.get("technologies") or []
+            proj_text = (description + " " + " ".join(technologies)).lower()
             keyword_matches = sum(1 for k in req_keywords if k in proj_text)
             score = min(100, score + (keyword_matches * 10))
             results.append({

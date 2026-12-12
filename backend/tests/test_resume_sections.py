@@ -69,6 +69,81 @@ def test_parses_certifications():
     assert structured.certifications[0].date == "2022"
 
 
+# Two-column and date-on-its-own-line layouts are common in PDF exports:
+# the role/project title sits on one line and the date range on the next.
+LAYOUT_TEXT = """John Smith
+john@example.com
+
+EXPERIENCE
+Software Developer Intern \u2013 Acme Consulting
+Sep 2022 \u2013 Nov 2023
+Web Development
+\u2022 Built responsive forms using HTML, CSS, and JavaScript.
+\u2022 Integrated Google Apps Script to automate workflows.
+AI Engineer Intern \u2013 Beta Solutions
+Jan 2023 \u2013 Apr 2023
+Machine Learning
+\u2022 Trained image models using Python.
+
+PROJECTS
+Classroom Assistant
+Jun 2023
+\u2022 Developed a voice assistant using Gemini API and SQLite.
+and learning content.
+\u2022 Integrated Faster-Whisper for speech recognition.
+Moderation Platform
+Feb 2023 \u2013 May 2023
+\u2022 Built image moderation with FastAPI and NudeNet.
+
+EDUCATION
+RVS College of Engineering and Technology, Coimbatore, Tamilnadu
+2022 \u2013 2026
+B.E. Computer Science and Engineering
+CGPA: 8.02/10
+
+TECHNICAL ACHIEVEMENTS
+\u2022 Winner \u2013 Cyberthon 2025.
+"""
+
+
+def test_parses_experience_when_date_is_on_its_own_line():
+    structured = extract_structured(LAYOUT_TEXT)
+    assert len(structured.experience) == 2
+    first = structured.experience[0]
+    assert first.title == "Software Developer Intern"
+    assert first.company == "Acme Consulting"
+    assert first.start_date == "Sep 2022"
+    assert first.end_date == "Nov 2023"
+    assert "Google Apps Script" in (first.description or "")
+    second = structured.experience[1]
+    assert second.title == "AI Engineer Intern"
+    assert second.company == "Beta Solutions"
+
+
+def test_parses_projects_when_dates_are_separate_lines():
+    structured = extract_structured(LAYOUT_TEXT)
+    names = [p.name for p in structured.projects]
+    assert names == ["Classroom Assistant", "Moderation Platform"]
+    assert "gemini" in structured.projects[0].technologies
+    assert "fastapi" in structured.projects[1].technologies
+
+
+def test_parses_multi_line_education():
+    structured = extract_structured(LAYOUT_TEXT)
+    assert len(structured.education) == 1
+    education = structured.education[0]
+    assert education.institution == "RVS College of Engineering and Technology"
+    assert "b.e." in education.degree.lower()
+    assert education.graduation_year == "2026"
+    # "Coimbatore" contains "mba" as a substring but is not a degree.
+    assert "coimbatore" not in education.degree.lower()
+
+
+def test_parses_technical_achievements_heading():
+    structured = extract_structured(LAYOUT_TEXT)
+    assert structured.achievements == ["Winner \u2013 Cyberthon 2025."]
+
+
 def test_matchers_produce_non_zero_scores():
     structured = extract_structured(RESUME_TEXT)
     experience = ExperienceMatcher().match(
