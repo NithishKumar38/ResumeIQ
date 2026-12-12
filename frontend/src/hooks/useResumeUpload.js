@@ -27,6 +27,9 @@ export const useResumeUpload = () => {
 
     try {
       const result = await uploadResume(file, userId, {
+        // Give a sleeping instance time to wake up, then fail with a clear
+        // message instead of hanging for the global 5-minute timeout.
+        timeout: 120000,
         onUploadProgress: (event) => {
           if (!event.total) return;
           const percent = Math.round((event.loaded / event.total) * 100);
